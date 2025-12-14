@@ -1,0 +1,493 @@
+---
+title: "Ontario_Wildfire_Analysis"
+author: "Mikael Syed"
+date: "2025-11-28"
+output: 
+  html_document:
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r,warning=FALSE,message=FALSE}
+library(sf)
+library(spdep)
+library(raster)
+library(sp)
+library(rasterVis)
+library(spatstat)
+library(dbscan)
+library(ggplot2)
+library(ggspatial)
+library(dplyr)
+library(readr)
+library(viridis) 
+
+```
+
+```{r,warning=FALSE,message=FALSE}
+
+Fire_Disturbance_Point <- read.csv("Fire_Disturbance_Point.csv")
+summary(Fire_Disturbance_Point$FIRE_FINAL_SIZE) 
+sd(Fire_Disturbance_Point$FIRE_FINAL_SIZE)
+
+```
+
+
+```{r,warning=FALSE,message=FALSE}
+
+# Load the CSV data into R
+fire_data <- read_csv("Fire_Disturbance_Point.csv")
+
+# Filter the data to include only fire sizes greater than 10 and less than or equal to 5000 hectares
+fire_data_filtered <- fire_data %>%
+  filter(FIRE_FINAL_SIZE > 15, FIRE_FINAL_SIZE <= 99)
+
+# Create a histogram of the filtered FIRE_FINAL_SIZE data
+histogram <- ggplot(fire_data_filtered, aes(x = FIRE_FINAL_SIZE)) +
+  geom_histogram(binwidth = 1, color = "white") +  # Adjust binwidth as needed
+  labs(title = "Distribution of Fire Final Size (10 to 50 hectares)",
+       x = "Fire Final Size (hectares)", y = "Frequency") +
+  theme_minimal()
+
+# Print the histogram
+print(histogram)
+
+```
+
+
+```{r,warning=FALSE,message=FALSE}
+# Load the CSV data
+fire_data <- read_csv("Fire_Disturbance_Point.csv")
+
+# Calculate the average fire size for each year
+avg_fire_size_by_year <- fire_data %>%
+  group_by(FIRE_YEAR) %>%
+  filter(FIRE_FINAL_SIZE > 10, FIRE_FINAL_SIZE <= 100)%>%
+  summarize(Median_Size = median(FIRE_FINAL_SIZE, na.rm = TRUE))
+
+# Plot the average fire size by year
+ggplot(avg_fire_size_by_year, aes(x = FIRE_YEAR, y = Median_Size)) +
+  geom_line() +  # Use a line plot to show the trend over years
+  geom_point() + # Add points for each year's average
+  labs(title = "Median Fire Size by Year",
+       x = "Year",
+       y = "Median Fire Size (hectares)") +
+  theme_minimal()
+
+```
+
+
+
+
+```{r,warning=FALSE,message=FALSE}
+
+# Load the CSV data
+fire_data <- read_csv("Fire_Disturbance_Point.csv")
+
+# Calculate the average fire size for each year
+avg_fire_size_by_year <- fire_data %>%
+  group_by(FIRE_YEAR) %>%
+  filter(FIRE_FINAL_SIZE > 15, FIRE_FINAL_SIZE <= 100) %>%
+  summarize(Average_Size = mean(FIRE_FINAL_SIZE, na.rm = TRUE))
+
+# Perform linear regression on the original year data
+linear_model <- lm(Average_Size ~ FIRE_YEAR, data = avg_fire_size_by_year)
+
+# Extract the coefficients and summary statistics
+coef <- coef(linear_model)
+summary_stats <- summary(linear_model)
+r_squared <- summary_stats$r.squared
+adj_r_squared <- summary_stats$adj.r.squared
+f_value <- summary_stats$fstatistic[1]
+p_value <- pf(f_value, df1 = summary_stats$df[1], df2 = summary_stats$df[2], lower.tail = FALSE)
+
+# Create a label for the statistical summary
+stat_label <- paste(
+  sprintf("Equation: y = %.2fx + %.2f", coef[2], coef[1]),
+  sprintf("R² = %.3f", r_squared),
+  sprintf("Adj R² = %.3f", adj_r_squared),
+  sprintf("F = %.2f", f_value),
+  sprintf("p = %.3g", p_value),
+  sep = "    "
+)
+
+# Create the plot
+p <- ggplot(avg_fire_size_by_year, aes(x = FIRE_YEAR, y = Average_Size)) +
+  geom_line() +
+  geom_point() +
+  geom_smooth(method = "lm", color = "blue", se = FALSE) +
+  geom_text(aes(label = stat_label, x = Inf, y = Inf), 
+            hjust = 1.1, vjust = 1.1, size = 3.5, color = "blue") +
+  labs(title = "Average Fire Size by Year - Ontario", x = "Year", y = "Average Fire Size (hectares)") +
+  theme_minimal() +
+  theme(plot.margin = unit(c(1, 4, 1, 1), "lines"))
+
+# Calculate the frequency of fires for each year
+fire_frequency_by_year <- fire_data %>%
+  filter(FIRE_FINAL_SIZE > 15, FIRE_FINAL_SIZE <= 50)%>%
+  group_by(FIRE_YEAR) %>%
+  summarise(Frequency = n())
+
+# Plot fire frequency by year
+p2 <- ggplot(fire_frequency_by_year, aes(x = FIRE_YEAR, y = Frequency)) +
+  geom_col() +  # Use geom_col() to create a bar plot
+  labs(title = "Fire Frequency by Year",
+       x = "Year",
+       y = "Frequency") +
+  theme_minimal()
+
+# Calculate the frequency of fires for each year
+fire_frequency_by_year <- fire_data %>%
+  filter(FIRE_FINAL_SIZE > 15, FIRE_FINAL_SIZE <= 50)%>%
+  group_by(FIRE_YEAR) %>%
+  summarise(Frequency = n())
+
+# Plot fire frequency by year
+p2 <- ggplot(fire_frequency_by_year, aes(x = FIRE_YEAR, y = Frequency)) +
+  geom_col() +  # Use geom_col() to create a bar plot
+  labs(title = "Fire Frequency by Year",
+       x = "Year",
+       y = "Frequency") +
+  theme_minimal()
+
+
+# Print the plot
+print(p)
+print(p2)
+
+```
+
+
+
+```{r,warning=FALSE,message=FALSE}
+
+library(ggplot2)
+library(ggspatial)
+
+# Create a ggplot for Fire Disturbance Point data
+p <- ggplot(Fire_Disturbance_Point, aes(x = X, y = Y)) +
+  geom_point(size = 0.1, color = "black") +  # Plot fire disturbance points
+  labs(x = "Longitude", y = "Latitude", title = "Fire Disturbance Point Plot") +
+  theme_minimal() +  # Use a minimal theme
+  coord_sf(crs = st_crs(4269), xlim = c(-100, -70), ylim = c(41, 57))  # Further extend the x-limits
+
+# Add a north arrow on the right side
+p <- p + annotation_north_arrow(location = "tr", which_north = "true",
+                                pad_x = unit(0.05, "in"), pad_y = unit(0.05, "in"),
+                                style = north_arrow_fancy_orienteering)
+
+# Add a scale bar
+p <- p + annotation_scale(location = "br", width_hint = 0.25,
+                          distance_label = "300 km", model = "WGS84")
+
+# Print the plot
+print(p)
+
+
+```
+
+
+
+```{r,warning=FALSE,message=FALSE}
+
+# Create a ggplot for Fire Disturbance Point data
+p <- ggplot(Fire_Disturbance_Point, aes(x = X, y = Y)) +
+  geom_point(size = 0.1, color = "black") +  # Plot fire disturbance points
+  labs(x = "Longitude", y = "Latitude", title = "Fire Disturbance Point Plot of Ontario (Stretched Projection for Viewing)") +
+  theme_minimal() +  # Use a minimal theme
+  theme(aspect.ratio = 1/2) + # Set an aspect ratio to make the plot wider
+  coord_sf(crs = st_crs(4269), xlim = c(-95, -75), ylim = c(41, 57))
+
+# Add a north arrow on the right side
+p <- p + annotation_north_arrow(location = "tr", which_north = "true",
+                                pad_x = unit(0.05, "in"), pad_y = unit(0.05, "in"),
+                                style = north_arrow_fancy_orienteering)
+
+# Add a scale bar
+p <- p + annotation_scale(location = "br", width_hint = 0.25,
+                          distance_label = "300 km", model = "WGS84")
+
+# Print the plot
+print(p)
+
+
+```
+
+
+
+
+
+
+```{r,warning=FALSE,message=FALSE}
+
+p <- ggplot(Fire_Disturbance_Point, aes(x = X, y = Y)) +
+  geom_point(size = 0.1) +
+  labs(x = "X", y = "Y", title = "Fire Disturbance Point Plot - Mikael Syed") +
+  xlim(-95, -75) +
+  ylim(41, 57)
+
+# Create subsets for each FIRE_GENERAL_CAUSE_CODE
+IDF <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "IDF")
+IDO <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "IDO")
+INC <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "INC")
+LTG <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "LTG")
+MIS <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "MIS")
+REC <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "REC")
+RES <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "RES")
+RWY <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "RWY")
+UNK <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "UNK")
+
+# Add points for each subset with specified colors
+p + 
+  geom_point(data = IDF, aes(x = X, y = Y), color = "green", shape = 19, size = 0.5) +
+  geom_point(data = IDO, aes(x = X, y = Y), color = "grey", shape = 19, size = 0.5) +
+  geom_point(data = INC, aes(x = X, y = Y), color = "red", shape = 19, size = 0.5) +
+  geom_point(data = LTG, aes(x = X, y = Y), color = "yellow", shape = 19, size = 0.5) +
+  geom_point(data = MIS, aes(x = X, y = Y), color = "purple", shape = 19, size = 0.5) +
+  geom_point(data = REC, aes(x = X, y = Y), color = "blue", shape = 19, size = 0.5) +
+  geom_point(data = RES, aes(x = X, y = Y), color = "brown", shape = 19, size = 0.5) +
+  geom_point(data = RWY, aes(x = X, y = Y), color = "pink", shape = 19, size = 0.5) +
+  geom_point(data = UNK, aes(x = X, y = Y), color = "black", shape = 19, size = 0.5) +
+  
+  # Add legend
+  labs(color = "FIRE_GENERAL_CAUSE_CODE") +
+  scale_color_manual(values = c("green", "grey", "red", "yellow", "purple", "blue", "brown", "pink", "black")) +
+  theme_minimal() +
+  theme(legend.position = "topright") +
+  guides(color = guide_legend(title = "FIRE_GENERAL_CAUSE_CODE", override.aes = list(size = 3)))
+
+```
+
+
+
+```{r,warning=FALSE,message=FALSE}
+# Filter data once
+subset_data <- subset(Fire_Disturbance_Point, FIRE_FINAL_SIZE > 40)
+
+# Base plot with color mapped to the cause code
+p <- ggplot(subset_data, aes(x = X, y = Y, color = FIRE_GENERAL_CAUSE_CODE)) +
+  geom_point(size = 0.5) +
+  labs(
+    x = "X", y = "Y",
+    title = "Fire Disturbance Point Plot - Area > 40",
+    color = "FIRE_GENERAL_CAUSE_CODE"
+  ) +
+  xlim(-95, -75) +
+  ylim(41, 57) +
+  scale_color_manual(values = c(
+    "IDF" = "green",
+    "IDO" = "grey",
+    "INC" = "red",
+    "LTG" = "yellow",
+    "MIS" = "purple",
+    "REC" = "blue",
+    "RES" = "brown",
+    "RWY" = "pink",
+    "UNK" = "black"
+  )) +
+  theme_minimal() +
+  theme(legend.position = "right")
+
+p
+
+
+```
+
+```{r,warning=FALSE,message=FALSE}
+# Subset the data for points with an area greater than 40 and caused by lightning (LTG)
+subset_data <- subset(Fire_Disturbance_Point, FIRE_FINAL_SIZE > 40 & FIRE_GENERAL_CAUSE_CODE == "LTG")
+
+# Create a ggplot for the subset, color-coding by FIRE_GENERAL_CAUSE_CODE but it will only show LTG now
+p <- ggplot(subset_data, aes(x = X, y = Y, color = FIRE_GENERAL_CAUSE_CODE)) +
+  geom_point(size = 0.5) + # Use a larger size for better visibility
+  labs(x = "X", y = "Y", title = "Lightning-Caused Fire Disturbance Point Plot - Area > 40") +
+  scale_color_manual(values = c("LTG" = "yellow")) + # Set color for LTG
+  theme_minimal() +
+  xlim(-95, -75) +
+  ylim(41, 57)
+
+print(p)
+
+```
+```{r,warning=FALSE,message=FALSE}
+# Subset the data for points with an area greater than 40
+subset_data <- subset(Fire_Disturbance_Point, FIRE_FINAL_SIZE > 40)
+
+# Perform k-means clustering
+k <- 5  # You can adjust the number of clusters based on your preference
+set.seed(123)  # Set seed for reproducibility
+subset_data$cluster <- kmeans(subset_data[, c("X", "Y")], centers = k)$cluster
+
+# Create a ggplot for the subset
+p <- ggplot(subset_data, aes(x = X, y = Y, color = factor(cluster))) +
+  geom_point(size = 0.5) +
+  labs(x = "X", y = "Y", title = "Fire Disturbance Point Plot - Area > 40") +
+  xlim(-95, -75) +
+  ylim(41, 57) +
+  scale_color_manual(values = rainbow(k)) +  # You can customize the color scale
+  theme_minimal()+
+  scale_x_continuous(breaks = seq(-95, -75, by = 1)) +  # Adjust the X-axis ticks
+  scale_y_continuous(breaks = seq(41, 57, by = 1))     # Adjust the Y-axis ticks
+
+# Coordinates for the shape
+shape_coords <- data.frame(
+  lon = c(-94.59020, -91.18305, -91.18305, -94.59020, -94.59020),
+  lat = c(51.35367, 51.35367, 49.18557, 49.18557, 51.35367)
+)
+
+
+
+# Display the plot
+print(p)
+
+```
+
+```{r,warning=FALSE,message=FALSE}
+
+eps_value <- 0.25  # This value depends on the scale of your data; you might need to adjust it
+minPts_value <- 10  # Minimum number of points to form a dense region
+set.seed(123)  # Set seed for reproducibility, though DBSCAN's result usually doesn't depend on randomness
+subset_data <- subset(Fire_Disturbance_Point, FIRE_FINAL_SIZE > 40 & FIRE_GENERAL_CAUSE_CODE == "LTG")
+# DBSCAN clustering (your code unchanged)
+subset_data$cluster <- dbscan(subset_data[, c("X", "Y")], eps = eps_value, minPts = minPts_value)$cluster
+
+# Visualization using ggplot2 with viridis palette for distinct colors
+p <- ggplot(subset_data, aes(x = X, y = Y, color = factor(cluster))) +
+  geom_point(size = 0.75) +
+  labs(x = "Longitude", y = "Latitude", title = "Fire Disturbance Point Plot - Area > 40") +
+  xlim(-95, -75) +
+  ylim(41, 57) +
+  scale_color_viridis(discrete = TRUE, option = "H") +  # Use viridis for distinct color palette
+  theme_minimal() +
+  scale_x_continuous(breaks = seq(-95, -75, by = 1)) +
+  scale_y_continuous(breaks = seq(41, 57, by = 1))
+
+
+
+
+
+
+print(p)
+
+# Add a red polygon representing the shape to the plot
+p <- p +
+  geom_polygon(data = shape_coords, aes(x = lon, y = lat), fill = "transparent", color = "red", size = 1)
+
+# Coordinates for the shape
+shape_coords2 <- data.frame(
+  lon = c(-92.73902, -88.98409, -88.98409, -92.73902, -92.73902),
+  lat = c(55.59270, 55.59270, 53.38905, 53.38905, 55.59270)
+)
+
+# Create a ggplot for the shape with only geom_polygon
+p <- p +
+  geom_polygon(data = shape_coords2, aes(x = lon, y = lat), fill = "transparent", color = "brown", size = 1)
+
+
+# Coordinates for the shape
+shape_coords3 <- data.frame(
+  lon = c(-89.72745, -85.90076, -85.90076, -89.72745, -89.72745),
+  lat = c(55.60380, 55.60380, 53.38143, 53.38143, 55.60380)
+)
+
+# Add a purple polygon representing the shape to the plot
+p <- p +
+  geom_polygon(data = shape_coords3, aes(x = lon, y = lat), fill = "transparent", color = "purple", size = 1)
+
+
+# Coordinates for the shape
+shape_coords4 <- data.frame(
+  lon = c(-90.45155, -86.74749, -86.74749, -90.45155, -90.45155),
+  lat = c(54.20702, 54.20702, 51.96440, 51.96440, 54.20702)
+)
+
+# Add a green polygon representing the shape to the plot
+p <- p +
+  geom_polygon(data = shape_coords4, aes(x = lon, y = lat), fill = "transparent", color = "green", size = 1)
+
+
+
+# Coordinates for the shape
+shape_coords5 <- data.frame(
+  lon = c(-91.83242, -88.20501, -88.20501, -91.83242, -91.83242),
+  lat = c(54.18996, 54.18996, 51.98362, 51.98362, 54.18996)
+)
+
+# Add a yellow polygon representing the shape to the plot
+p <- p +
+  geom_polygon(data = shape_coords5, aes(x = lon, y = lat), fill = "transparent", color = "yellow", size = 1)
+
+# Coordinates for the shape
+shape_coords6 <- data.frame(
+  lon = c(-86.21592, -82.72439, -82.72439, -86.21592, -86.21592),
+  lat = c(52.77495, 52.77495, 50.57883, 50.57883, 52.77495)
+)
+
+# Add a blue polygon representing the shape to the plot
+p <- p +
+  geom_polygon(data = shape_coords6, aes(x = lon, y = lat), fill = "transparent", color = "blue", size = 1)
+
+
+
+
+print(p)
+
+```
+
+
+
+```{r,warning=FALSE,message=FALSE}
+# Subset the data for points caused by lightning (LTG) without considering the area size
+subset_data <- subset(Fire_Disturbance_Point, FIRE_GENERAL_CAUSE_CODE == "LTG")
+
+# Create a ggplot for the subset, color-coding by FIRE_GENERAL_CAUSE_CODE (which will only include LTG now)
+p <- ggplot(subset_data, aes(x = X, y = Y, color = FIRE_GENERAL_CAUSE_CODE)) +
+  geom_point(size = 0.5) + # Use a larger size for visibility
+  labs(x = "X", y = "Y", title = "Lightning-Caused Fire Disturbance Point Plot") +
+  scale_color_manual(values = c("LTG" = "yellow")) + # Only LTG fires are shown, colored yellow
+  theme_minimal() +
+  scale_x_continuous(breaks = seq(-95, -75, by = 1)) + # Adjust x-axis
+  scale_y_continuous(breaks = seq(41, 57, by = 1)) # Adjust y-axis
+
+print(p)
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
