@@ -4,6 +4,7 @@ author: "Mikael Syed"
 date: "2025-11-28"
 output: 
   html_document:
+    theme: yeti
     code_folding: hide
 ---
 
